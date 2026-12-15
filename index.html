@@ -2,20 +2,141 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8"/>
-<meta http-equiv="refresh" content="0; url=https://clever-tools-jog.loca.lt/formal"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="robots" content="noindex"/>
 <title>编程协作实验 · 正式入口</title>
 <style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.6 system-ui,sans-serif;background:#eef0f4;color:#2a2e38}
-main{max-width:28rem;padding:1.5rem;background:#fff;border:1px solid #d7dae2;border-radius:12px}
-a{color:#6354c9}
+:root {
+  --bg: #e8ecf1;
+  --card: #ffffff;
+  --ink: #1f2933;
+  --muted: #5f6b7a;
+  --line: #d5dbe3;
+  --accent: #1f4e79;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  font: 15px/1.6 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background:
+    radial-gradient(ellipse at 20% 0%, #f7f9fc 0%, transparent 55%),
+    radial-gradient(ellipse at 100% 100%, #dfe7f0 0%, transparent 50%),
+    var(--bg);
+}
+main {
+  width: min(100%, 26rem);
+  padding: 1.5rem 1.4rem 1.35rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(31, 41, 51, 0.06);
+}
+h1 {
+  margin: 0 0 0.35rem;
+  font-size: 1.2rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+#status {
+  margin: 0 0 1rem;
+  color: var(--muted);
+}
+#status[data-state="error"] { color: #8a3b2d; }
+#status[data-state="ready"] { color: #2f6b4f; }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+a, button {
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.55rem 0.9rem;
+  font: inherit;
+  text-decoration: none;
+  color: var(--ink);
+  background: #f4f6f8;
+  cursor: pointer;
+}
+a.primary, button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+a[hidden], button[hidden] { display: none; }
+.note {
+  margin: 1rem 0 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9em;
+}
 </style>
 </head>
 <body>
 <main>
-  <h1 style="font-size:1.15rem;margin:0 0 .5rem">编程协作实验</h1>
-  <p style="margin:0 0 1rem;color:#5c6473">正在进入正式受试者页面…</p>
-  <p style="margin:0"><a href="https://clever-tools-jog.loca.lt/formal">若未自动跳转，请点此进入</a></p>
+  <h1>编程协作实验</h1>
+  <p id="status" data-state="loading">正在连接正式入口…</p>
+  <div class="actions">
+    <a id="enter" class="primary" hidden href="#">进入实验</a>
+    <button id="retry" type="button" hidden>重试</button>
+  </div>
+  <p class="note">请收藏本页。隧道地址会变动，本页会自动指向最新入口。</p>
 </main>
+<script>
+(function () {
+  var statusEl = document.getElementById("status");
+  var enterEl = document.getElementById("enter");
+  var retryEl = document.getElementById("retry");
+  var auto = true;
+
+  function setStatus(text, state) {
+    statusEl.textContent = text;
+    statusEl.dataset.state = state || "loading";
+  }
+
+  function showManual(url) {
+    enterEl.hidden = false;
+    enterEl.href = url;
+    retryEl.hidden = false;
+  }
+
+  async function loadTarget() {
+    setStatus("正在连接正式入口…", "loading");
+    enterEl.hidden = true;
+    retryEl.hidden = true;
+    try {
+      var res = await fetch("./target.json?t=" + Date.now(), {
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error("target " + res.status);
+      var data = await res.json();
+      var url = String((data && (data.formal || data.url)) || "").trim();
+      if (!/^https:\/\//i.test(url)) throw new Error("empty target");
+      setStatus("已找到最新入口，正在跳转…", "ready");
+      showManual(url);
+      if (auto) location.replace(url);
+    } catch (err) {
+      auto = false;
+      setStatus("暂时连不上最新入口。请确认研究者端隧道已开启，然后点重试。", "error");
+      retryEl.hidden = false;
+    }
+  }
+
+  retryEl.addEventListener("click", function () {
+    auto = true;
+    loadTarget();
+  });
+  loadTarget();
+})();
+</script>
 </body>
 </html>
