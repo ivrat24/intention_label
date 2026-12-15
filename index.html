@@ -109,16 +109,33 @@ code {
     retryEl.hidden = false;
   }
 
+  async function fetchJson(url) {
+    var res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error("http " + res.status);
+    return res.json();
+  }
+
   async function loadTarget() {
     setStatus("正在连接正式入口…", "loading");
     enterEl.hidden = true;
     retryEl.hidden = true;
+    var stamp = Date.now();
+    var sources = [
+      "./target.json?t=" + stamp,
+      "https://cdn.jsdelivr.net/gh/ivrat24/intention_label@gh-pages/target.json?t=" + stamp,
+    ];
     try {
-      var res = await fetch("./target.json?t=" + Date.now(), {
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error("target " + res.status);
-      var data = await res.json();
+      var data = null;
+      var lastErr = null;
+      for (var i = 0; i < sources.length; i++) {
+        try {
+          data = await fetchJson(sources[i]);
+          break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!data) throw lastErr || new Error("no target");
       var url = String((data && (data.formal || data.url)) || "").trim();
       if (!/^https:\/\//i.test(url)) throw new Error("empty target");
       setStatus("已找到最新入口，正在跳转…", "ready");
