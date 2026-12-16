@@ -96,81 +96,62 @@ code {
   var statusEl = document.getElementById("status");
   var enterEl = document.getElementById("enter");
   var retryEl = document.getElementById("retry");
-  var auto = true;
+  const api = "https://api.github.com/repos/ivrat24/intention_label/contents/target.json?ref=gh-pages";
+  const deadline = (ms) => {
+    const ctrl = new AbortController();
+    setTimeout(() => ctrl.abort(), ms);
+    return ctrl.signal;
+  };
 
-  function setStatus(text, state) {
-    statusEl.textContent = text;
-    statusEl.dataset.state = state || "loading";
-  }
-
-  function showManual(url) {
-    enterEl.hidden = false;
-    enterEl.href = url;
-    retryEl.hidden = false;
-  }
-
-  async function fetchJson(url, headers) {
-    var res = await fetch(url, {
-      cache: "no-store",
-      headers: headers || {},
-    });
-    if (!res.ok) throw new Error("http " + res.status);
-    return res.json();
-  }
-
-  async function loadFromGithubApi() {
-    var data = await fetchJson(
-      "https://api.github.com/repos/ivrat24/intention_label/contents/target.json?ref=gh-pages",
-      { Accept: "application/vnd.github.raw+json" },
-    );
-    return data;
+  async function read(url, headers) {
+    const res = await fetch(url, { cache: "no-store", signal: deadline(5000), headers });
+    if (!res.ok) throw Error("HTTP " + res.status);
+    const target = await res.json();
+    if (!/^https:\/\/[a-z0-9-]+\.(loca\.lt|trycloudflare\.com)\/formal$/.test(target.formal)
+        || !target.instance || !Number.isFinite(Date.parse(target.updatedAt))) throw Error("Invalid target");
+    return target;
   }
 
   async function loadTarget() {
-    setStatus("正在连接正式入口…", "loading");
-    enterEl.hidden = true;
-    retryEl.hidden = true;
-    var stamp = Date.now();
-    var loaders = [
-      loadFromGithubApi,
-      function () {
-        return fetchJson("./target.json?t=" + stamp);
-      },
-      function () {
-        return fetchJson(
-          "https://cdn.jsdelivr.net/gh/ivrat24/intention_label@gh-pages/target.json?t=" +
-            stamp,
-        );
-      },
-    ];
+    statusEl.textContent = "正在连接正式入口…";
+    statusEl.dataset.state = "loading";
+    enterEl.hidden = retryEl.hidden = true;
+    enterEl.removeAttribute("href");
+    const stamp = Date.now();
     try {
-      var data = null;
-      var lastErr = null;
-      for (var i = 0; i < loaders.length; i++) {
-        try {
-          data = await loaders[i]();
-          break;
-        } catch (err) {
-          lastErr = err;
-        }
+      const replies = await Promise.allSettled([
+        read(api + "&t=" + stamp, { Accept: "application/vnd.github.raw+json" }),
+        read("./target.json?t=" + stamp),
+      ]);
+      const targets = replies.filter(r => r.status === "fulfilled").map(r => r.value);
+      const current = targets.sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+      if (!current) throw Error("Missing target");
+      // A new LocalTunnel visitor can get its IP confirmation screen before
+      // the health endpoint, with no cross-origin response headers.
+      const health = await fetch(new URL("/api/health", current.formal), {
+        cache: "no-store", credentials: "omit", redirect: "error", signal: deadline(9000),
+      }).catch(() => null);
+      if (new URL(current.formal).hostname.endsWith(".loca.lt") && (!health || health.status === 511)) {
+        statusEl.textContent = "即将前往实验。若出现英文验证页，请将页面上方显示的 IP 填入下方的 IP Address 框，再点 Continue。进入中文页面后再输入被试号。";
+        enterEl.hidden = false;
+        enterEl.href = current.formal;
+        setTimeout(() => location.replace(current.formal), 6500);
+        return;
       }
-      if (!data) throw lastErr || new Error("no target");
-      var url = String((data && (data.formal || data.url)) || "").trim();
-      if (!/^https:\/\//i.test(url)) throw new Error("empty target");
-      setStatus("已找到最新入口，正在跳转…", "ready");
-      showManual(url);
-      if (auto) location.replace(url);
-    } catch (err) {
-      auto = false;
-      setStatus("暂时连不上最新入口。请确认研究者端隧道已开启，然后点重试。", "error");
+      if (!health || !health.ok || health.headers.get("X-Study-Instance") !== current.instance ||
+        !(await health.json()).ok) throw Error("Study offline");
+      statusEl.dataset.state = "ready";
+      statusEl.textContent = "已连接，正在进入实验…";
+      enterEl.href = current.formal;
+      enterEl.hidden = false;
+      location.replace(current.formal);
+    } catch {
+      statusEl.textContent = "暂时无法连接实验。请稍后重试，或联系研究人员确认实验是否已开放。";
+      statusEl.dataset.state = "error";
       retryEl.hidden = false;
     }
   }
-
-  retryEl.addEventListener("click", function () {
-    auto = true;
-    loadTarget();
-  });
+  retryEl.addEventListener("click", loadTarget);
   loadTarget();
 })();
 </script>
