@@ -1,159 +1,239 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-<meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<meta name="robots" content="noindex"/>
-<title>编程协作实验 · 正式入口</title>
-<style>
-:root {
-  --bg: #e8ecf1;
-  --card: #ffffff;
-  --ink: #1f2933;
-  --muted: #5f6b7a;
-  --line: #d5dbe3;
-  --accent: #1f4e79;
-}
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 1.25rem;
-  font: 15px/1.6 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: var(--ink);
-  background:
-    radial-gradient(ellipse at 20% 0%, #f7f9fc 0%, transparent 55%),
-    radial-gradient(ellipse at 100% 100%, #dfe7f0 0%, transparent 50%),
-    var(--bg);
-}
-main {
-  width: min(100%, 26rem);
-  padding: 1.5rem 1.4rem 1.35rem;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  box-shadow: 0 10px 30px rgba(31, 41, 51, 0.06);
-}
-h1 {
-  margin: 0 0 0.35rem;
-  font-size: 1.2rem;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-}
-#status {
-  margin: 0 0 1rem;
-  color: var(--muted);
-}
-#status[data-state="error"] { color: #8a3b2d; }
-#status[data-state="ready"] { color: #2f6b4f; }
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-a, button {
-  appearance: none;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 0.55rem 0.9rem;
-  font: inherit;
-  text-decoration: none;
-  color: var(--ink);
-  background: #f4f6f8;
-  cursor: pointer;
-}
-a.primary, button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-a[hidden], button[hidden] { display: none; }
-.note {
-  margin: 1rem 0 0;
-  font-size: 0.86rem;
-  color: var(--muted);
-}
-code {
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: 0.9em;
-}
-</style>
-</head>
-<body>
-<main>
-  <h1>编程协作实验</h1>
-  <p id="status" data-state="loading">正在连接正式入口…</p>
-  <div class="actions">
-    <a id="enter" class="primary" hidden href="#">进入实验</a>
-    <button id="retry" type="button" hidden>重试</button>
-  </div>
-  <p class="note">请收藏本页。隧道地址会变动，本页会自动指向最新入口。</p>
-</main>
-<script>
-(function () {
-  var statusEl = document.getElementById("status");
-  var enterEl = document.getElementById("enter");
-  var retryEl = document.getElementById("retry");
-  const api = "https://api.github.com/repos/ivrat24/intention_label/contents/target.json?ref=gh-pages";
-  const deadline = (ms) => {
-    const ctrl = new AbortController();
-    setTimeout(() => ctrl.abort(), ms);
-    return ctrl.signal;
-  };
-
-  async function read(url, headers) {
-    const res = await fetch(url, { cache: "no-store", signal: deadline(5000), headers });
-    if (!res.ok) throw Error("HTTP " + res.status);
-    const target = await res.json();
-    if (!/^https:\/\/[a-z0-9-]+\.(loca\.lt|trycloudflare\.com)\/formal$/.test(target.formal)
-        || !target.instance || !Number.isFinite(Date.parse(target.updatedAt))) throw Error("Invalid target");
-    return target;
-  }
-
-  async function loadTarget() {
-    statusEl.textContent = "正在连接正式入口…";
-    statusEl.dataset.state = "loading";
-    enterEl.hidden = retryEl.hidden = true;
-    enterEl.removeAttribute("href");
-    const stamp = Date.now();
-    try {
-      const replies = await Promise.allSettled([
-        read(api + "&t=" + stamp, { Accept: "application/vnd.github.raw+json" }),
-        read("./target.json?t=" + stamp),
-      ]);
-      const targets = replies.filter(r => r.status === "fulfilled").map(r => r.value);
-      const current = targets.sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
-      if (!current) throw Error("Missing target");
-      // A new LocalTunnel visitor can get its IP confirmation screen before
-      // the health endpoint, with no cross-origin response headers.
-      const health = await fetch(new URL("/api/health", current.formal), {
-        cache: "no-store", credentials: "omit", redirect: "error", signal: deadline(9000),
-      }).catch(() => null);
-      if (new URL(current.formal).hostname.endsWith(".loca.lt") && (!health || health.status === 511)) {
-        statusEl.textContent = "即将前往实验。若出现英文验证页，请将页面上方显示的 IP 填入下方的 IP Address 框，再点 Continue。进入中文页面后再输入被试号。";
-        enterEl.hidden = false;
-        enterEl.href = current.formal;
-        setTimeout(() => location.replace(current.formal), 6500);
-        return;
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>编程协作实验 · 正式入口</title>
+    <style>
+      :root {
+        --bg: #e8ecf1;
+        --card: #ffffff;
+        --ink: #1f2933;
+        --muted: #5f6b7a;
+        --line: #d5dbe3;
+        --accent: #1f4e79;
       }
-      if (!health || !health.ok || health.headers.get("X-Study-Instance") !== current.instance ||
-        !(await health.json()).ok) throw Error("Study offline");
-      statusEl.dataset.state = "ready";
-      statusEl.textContent = "已连接，正在进入实验…";
-      enterEl.href = current.formal;
-      enterEl.hidden = false;
-      location.replace(current.formal);
-    } catch {
-      statusEl.textContent = "暂时无法连接实验。请稍后重试，或联系研究人员确认实验是否已开放。";
-      statusEl.dataset.state = "error";
-      retryEl.hidden = false;
-    }
-  }
-  retryEl.addEventListener("click", loadTarget);
-  loadTarget();
-})();
-</script>
-</body>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 1.25rem;
+        font:
+          15px/1.6 "Segoe UI",
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(ellipse at 20% 0%, #f7f9fc 0%, transparent 55%),
+          radial-gradient(ellipse at 100% 100%, #dfe7f0 0%, transparent 50%),
+          var(--bg);
+      }
+      main {
+        width: min(100%, 26rem);
+        padding: 1.5rem 1.4rem 1.35rem;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        box-shadow: 0 10px 30px rgba(31, 41, 51, 0.06);
+      }
+      h1 {
+        margin: 0 0 0.35rem;
+        font-size: 1.2rem;
+        font-weight: 650;
+        letter-spacing: 0.01em;
+      }
+      #status {
+        margin: 0 0 1rem;
+        color: var(--muted);
+      }
+      #status[data-state="error"] {
+        color: #8a3b2d;
+      }
+      #status[data-state="ready"] {
+        color: #2f6b4f;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
+      }
+      a,
+      button {
+        appearance: none;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0.55rem 0.9rem;
+        font: inherit;
+        text-decoration: none;
+        color: var(--ink);
+        background: #f4f6f8;
+        cursor: pointer;
+      }
+      a.primary,
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      a[hidden],
+      button[hidden] {
+        display: none;
+      }
+      .note {
+        margin: 1rem 0 0;
+        font-size: 0.86rem;
+        color: var(--muted);
+      }
+      code {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 0.9em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>编程协作实验</h1>
+      <p id="status" data-state="loading" role="status">正在连接正式入口…</p>
+      <div class="actions">
+        <a id="enter" class="primary" hidden href="#">进入实验</a>
+        <button id="retry" type="button" hidden>立即重试</button>
+      </div>
+      <p class="note">请收藏本页。隧道地址会变动，本页会自动指向最新入口。</p>
+    </main>
+    <script>
+      (function () {
+        var statusEl = document.getElementById("status");
+        var enterEl = document.getElementById("enter");
+        var retryEl = document.getElementById("retry");
+        const api =
+          "https://api.github.com/repos/ivrat24/intention_label/contents/target.json?ref=gh-pages";
+        let retryTimer,
+          newest,
+          lastApiCheck = 0;
+        const deadline = (ms) => {
+          const ctrl = new AbortController();
+          setTimeout(() => ctrl.abort(), ms);
+          return ctrl.signal;
+        };
+
+        async function read(url, headers) {
+          const res = await fetch(url, {
+            cache: "no-store",
+            signal: deadline(5000),
+            headers,
+          });
+          if (!res.ok) throw Error("HTTP " + res.status);
+          const target = await res.json();
+          if (!Number.isFinite(Date.parse(target.updatedAt)))
+            throw Error("Invalid date");
+          if (target.status === "offline") return target;
+          if (
+            !/^https:\/\/[a-z0-9-]+\.(loca\.lt|trycloudflare\.com)\/formal$/.test(
+              target.formal,
+            ) ||
+            !target.instance ||
+            target.status
+          )
+            throw Error("Invalid target");
+          return target;
+        }
+
+        async function loadTarget(automatic = false) {
+          clearTimeout(retryTimer);
+          if (!automatic) {
+            statusEl.textContent = "正在连接正式入口…";
+            statusEl.dataset.state = "loading";
+          }
+          enterEl.hidden = retryEl.hidden = true;
+          enterEl.removeAttribute("href");
+          const stamp = Date.now();
+          try {
+            const requests = [read("./target.json?t=" + stamp)];
+            // Poll Pages during an outage. Conserve the shared GitHub API quota.
+            if (!automatic || stamp - lastApiCheck >= 120000) {
+              lastApiCheck = stamp;
+              requests.push(
+                read(api + "&t=" + stamp, {
+                  Accept: "application/vnd.github.raw+json",
+                }),
+              );
+            }
+            const replies = await Promise.allSettled(requests);
+            const targets = replies
+              .filter((r) => r.status === "fulfilled")
+              .map((r) => r.value);
+            const current = targets.sort(
+              (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+            )[0];
+            if (
+              !current ||
+              (newest &&
+                Date.parse(current.updatedAt) < Date.parse(newest.updatedAt))
+            )
+              throw Error("Missing or stale target");
+            newest = current;
+            if (current.status === "offline") throw Error("Study offline");
+            const probe = new URL("/api/health", current.formal);
+            const health = await fetch(probe, {
+              cache: "no-store",
+              credentials: "omit",
+              redirect: "error",
+              signal: deadline(9000),
+            }).catch(() => null);
+            // LocalTunnel's first-visit screen can omit CORS headers. Check
+            // that the host responds before offering the verification link.
+            const localTunnel = probe.hostname.endsWith(".loca.lt");
+            if (localTunnel && !health) {
+              await fetch(probe, {
+                mode: "no-cors",
+                cache: "no-store",
+                credentials: "omit",
+                redirect: "error",
+                signal: deadline(5000),
+              });
+            }
+            if (localTunnel && (!health || health.status === 511)) {
+              statusEl.textContent =
+                "首次进入可能需要验证。若看到英文页面，请将上方显示的 IP 填入 IP Address 框，点击 Continue。进入中文页面后再输入被试号。";
+              enterEl.hidden = false;
+              enterEl.href = current.formal;
+              if (health?.status === 511 || current.visitorPrompt === true) {
+                setTimeout(() => location.replace(current.formal), 6500);
+              } else {
+                retryEl.hidden = false;
+                retryTimer = setTimeout(() => loadTarget(true), 20000);
+              }
+              return;
+            }
+            if (
+              !health ||
+              !health.ok ||
+              health.headers.get("X-Study-Instance") !== current.instance ||
+              !(await health.json()).ok
+            )
+              throw Error("Study offline");
+            statusEl.dataset.state = "ready";
+            statusEl.textContent = "已连接，正在进入实验…";
+            enterEl.href = current.formal;
+            enterEl.hidden = false;
+            location.replace(current.formal);
+          } catch {
+            statusEl.textContent =
+              "实验暂时无法连接，本页会每 20 秒自动重试。若原答题页还有未同步的作答，请保留原页面，不要刷新。";
+            statusEl.dataset.state = "error";
+            retryEl.hidden = false;
+            retryTimer = setTimeout(() => loadTarget(true), 20000);
+          }
+        }
+        retryEl.addEventListener("click", () => loadTarget());
+        loadTarget();
+      })();
+    </script>
+  </body>
 </html>
