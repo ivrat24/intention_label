@@ -107,6 +107,7 @@
       <p class="note">请收藏本页。隧道地址会变动，本页会自动指向最新入口。</p>
     </main>
     <script>
+      const destination = url => location.hash === "#join" ? new URL("/join",url).href : url;
       (function () {
         var statusEl = document.getElementById("status");
         var enterEl = document.getElementById("enter");
@@ -201,9 +202,9 @@
               statusEl.textContent =
                 "首次进入可能需要验证。若看到英文页面，请将上方显示的 IP 填入 IP Address 框，点击 Continue。进入中文页面后再输入被试号。";
               enterEl.hidden = false;
-              enterEl.href = current.formal;
+              enterEl.href = destination(current.formal);
               if (health?.status === 511 || current.visitorPrompt === true) {
-                setTimeout(() => location.replace(current.formal), 6500);
+                setTimeout(() => location.replace(destination(current.formal)), 6500);
               } else {
                 retryEl.hidden = false;
                 retryTimer = setTimeout(() => loadTarget(true), 20000);
@@ -219,9 +220,9 @@
               throw Error("Study offline");
             statusEl.dataset.state = "ready";
             statusEl.textContent = "已连接，正在进入实验…";
-            enterEl.href = current.formal;
+            enterEl.href = destination(current.formal);
             enterEl.hidden = false;
-            location.replace(current.formal);
+            location.replace(destination(current.formal));
           } catch {
             statusEl.textContent =
               "实验暂时无法连接，本页会每 20 秒自动重试。若原答题页还有未同步的作答，请保留原页面，不要刷新。";
