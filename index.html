@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
     <title>编程协作实验 · 正式入口</title>
     <style>
       :root {
@@ -104,10 +105,14 @@
         <a id="enter" class="primary" hidden href="#">进入实验</a>
         <button id="retry" type="button" hidden>立即重试</button>
       </div>
-      <p class="note">请收藏本页。隧道地址会变动，本页会自动指向最新入口。</p>
+      <p class="note">
+        请保存本页的固定链接。若出现“No matching tunnelmole
+        domain”，请重新打开固定链接，已报名者无需重复报名。
+      </p>
     </main>
     <script>
-      const destination = url => location.hash === "#join" ? new URL("/join",url).href : url;
+      const destination = (url) =>
+        location.hash === "#join" ? new URL("/join", url).href : url;
       (function () {
         var statusEl = document.getElementById("status");
         var enterEl = document.getElementById("enter");
@@ -115,8 +120,24 @@
         const api =
           "https://api.github.com/repos/ivrat24/intention_label/contents/target.json?ref=gh-pages";
         let retryTimer,
+          redirectTimer,
+          generation = 0,
+          failures = 0,
+          checkedAt = 0,
           newest,
           lastApiCheck = 0;
+        function navigate(url) {
+          // Keep the stable entry in history so Back can discover a replacement.
+          history.replaceState({ studyDestination: url }, "");
+          location.assign(url);
+        }
+        function cancel() {
+          generation++;
+          clearTimeout(retryTimer);
+          clearTimeout(redirectTimer);
+          enterEl.hidden = retryEl.hidden = true;
+          enterEl.removeAttribute("href");
+        }
         const deadline = (ms) => {
           const ctrl = new AbortController();
           setTimeout(() => ctrl.abort(), ms);
@@ -146,13 +167,14 @@
         }
 
         async function loadTarget(automatic = false) {
-          clearTimeout(retryTimer);
-          if (!automatic) {
-            statusEl.textContent = "正在连接正式入口…";
-            statusEl.dataset.state = "loading";
-          }
-          enterEl.hidden = retryEl.hidden = true;
-          enterEl.removeAttribute("href");
+          cancel();
+          const attempt = generation;
+          const join = location.hash === "#join";
+          enterEl.textContent = join ? "进入报名问卷" : "进入实验";
+          statusEl.textContent = join
+            ? "正在连接报名问卷…"
+            : "正在连接正式入口…";
+          statusEl.dataset.state = "loading";
           const stamp = Date.now();
           try {
             const requests = [read("./target.json?t=" + stamp)];
@@ -166,27 +188,34 @@
               );
             }
             const replies = await Promise.allSettled(requests);
+            if (generation !== attempt) return;
             const targets = replies
               .filter((r) => r.status === "fulfilled")
               .map((r) => r.value);
-            const current = targets.sort(
+            const latest = targets.sort(
               (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
             )[0];
+            if (!latest) throw Error("Missing target");
+            // During a Pages deployment the API may have already returned a
+            // newer address (or an offline marker). Never roll back to a stale copy.
             if (
-              !current ||
-              (newest &&
-                Date.parse(current.updatedAt) < Date.parse(newest.updatedAt))
+              !newest ||
+              Date.parse(latest.updatedAt) >= Date.parse(newest.updatedAt)
             )
-              throw Error("Missing or stale target");
-            newest = current;
+              newest = latest;
+            const current = newest;
             if (current.status === "offline") throw Error("Study offline");
             const probe = new URL("/api/health", current.formal);
+            const next = destination(current.formal);
+            const returned = history.state?.studyDestination === next;
+            statusEl.textContent = "正在检查实验服务，请稍候…";
             const health = await fetch(probe, {
               cache: "no-store",
               credentials: "omit",
               redirect: "error",
               signal: deadline(9000),
             }).catch(() => null);
+            if (generation !== attempt) return;
             // LocalTunnel's first-visit screen can omit CORS headers. Check
             // that the host responds before offering the verification link.
             const localTunnel = probe.hostname.endsWith(".loca.lt");
@@ -197,41 +226,86 @@
                 credentials: "omit",
                 signal: deadline(5000),
               });
+              if (generation !== attempt) return;
             }
             if (localTunnel && (!health || health.status === 511)) {
               statusEl.textContent =
                 "首次进入可能需要验证。若看到英文页面，请将上方显示的 IP 填入 IP Address 框，点击 Continue。进入中文页面后再输入被试号。";
               enterEl.hidden = false;
-              enterEl.href = destination(current.formal);
-              if (health?.status === 511 || current.visitorPrompt === true) {
-                setTimeout(() => location.replace(destination(current.formal)), 6500);
+              enterEl.href = next;
+              checkedAt = Date.now();
+              if (returned) {
+                retryEl.hidden = false;
+              } else if (
+                health?.status === 511 ||
+                current.visitorPrompt === true
+              ) {
+                redirectTimer = setTimeout(() => navigate(next), 6500);
               } else {
                 retryEl.hidden = false;
                 retryTimer = setTimeout(() => loadTarget(true), 20000);
               }
               return;
             }
-            if (
-              !health ||
-              !health.ok ||
-              health.headers.get("X-Study-Instance") !== current.instance ||
-              !(await health.json()).ok
-            )
+            const healthy =
+              health?.ok &&
+              health.headers.get("X-Study-Instance") === current.instance &&
+              (await health.json().catch(() => null))?.ok === true;
+            if (generation !== attempt) return;
+            if (!healthy) {
+              // A disappearing tunnel may be replaced before Pages catches up.
+              // Recheck a reachable API once, then return to the normal cooldown.
+              if (!automatic && replies[1]?.status === "fulfilled")
+                lastApiCheck = 0;
               throw Error("Study offline");
+            }
+            failures = 0;
+            checkedAt = Date.now();
             statusEl.dataset.state = "ready";
-            statusEl.textContent = "已连接，正在进入实验…";
-            enterEl.href = destination(current.formal);
+            statusEl.textContent = returned
+              ? "已重新核对入口。请点击下方按钮继续。"
+              : join
+                ? "正在打开报名问卷…"
+                : "已连接，正在进入实验…";
+            enterEl.href = next;
             enterEl.hidden = false;
-            location.replace(destination(current.formal));
+            if (returned) retryEl.hidden = false;
+            else navigate(next);
           } catch {
+            if (generation !== attempt) return;
+            const seconds = [4, 8, 15, 20][Math.min(failures++, 3)];
             statusEl.textContent =
-              "实验暂时无法连接，本页会每 20 秒自动重试。若原答题页还有未同步的作答，请保留原页面，不要刷新。";
+              "正在等待实验线路恢复，" +
+              seconds +
+              " 秒后自动重试。若原答题页还有未同步的作答，请保留原页面，不要刷新。";
             statusEl.dataset.state = "error";
             retryEl.hidden = false;
-            retryTimer = setTimeout(() => loadTarget(true), 20000);
+            retryTimer = setTimeout(() => loadTarget(true), seconds * 1000);
           }
         }
-        retryEl.addEventListener("click", () => loadTarget());
+        function retry() {
+          history.replaceState(null, "");
+          failures = 0;
+          loadTarget();
+        }
+        enterEl.addEventListener("click", (event) => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+            return;
+          event.preventDefault();
+          if (Date.now() - checkedAt > 15000) return retry();
+          clearTimeout(redirectTimer);
+          clearTimeout(retryTimer);
+          navigate(enterEl.href);
+        });
+        retryEl.addEventListener("click", retry);
+        window.addEventListener("pagehide", cancel);
+        window.addEventListener("pageshow", (event) => {
+          if (event.persisted) loadTarget();
+        });
+        window.addEventListener("online", () => {
+          if (statusEl.dataset.state === "error") loadTarget();
+        });
+        window.addEventListener("hashchange", () => loadTarget());
         loadTarget();
       })();
     </script>
